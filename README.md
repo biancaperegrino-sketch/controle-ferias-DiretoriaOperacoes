@@ -1,20 +1,36 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
-</div>
+# Controle de Saldo de Férias — Diretoria de Operações (FGV)
 
-# Run and deploy your AI Studio app
+Sistema de controle de saldo de dias úteis de férias dos colaboradores da Diretoria de Operações.
 
-This contains everything you need to run your app locally.
+- **Produção:** https://controle-ferias-diretoria-operacoes.vercel.app
+- **Stack:** React 19 + TypeScript + Vite, Tailwind (CDN), Firebase (Auth + Firestore), hospedagem na Vercel.
 
-View your app in AI Studio: https://ai.studio/apps/drive/1Nr0L-s2pGvb9zaNk3Uosvvgoum-0Sikd
+## Rodar localmente
 
-## Run Locally
+Pré-requisito: Node.js 20 ou superior.
 
-**Prerequisites:**  Node.js
+```powershell
+npm install
+npm run dev
+```
 
+Abra http://localhost:3000.
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+> Atenção: o ambiente local usa o **mesmo banco Firestore de produção** (configurado em `firebase-applet-config.json`). Alterações feitas localmente afetam os dados reais.
+
+## Comandos
+
+| Comando | O que faz |
+|---|---|
+| `npm run dev` | Servidor de desenvolvimento (porta 3000) |
+| `npm run build` | Gera a versão de produção em `dist/` |
+| `npm run preview` | Serve o `dist/` localmente |
+| `npm run lint` | Verificação de tipos (TypeScript) |
+
+## Publicação
+
+A Vercel publica automaticamente a cada push na branch `main` do GitHub.
+
+## Regras de segurança do Firestore
+
+As regras ficam em `firestore.rules`. Alterar o arquivo **não** muda o Firebase sozinho: é preciso publicá-las no console do Firebase (Firestore → Regras) ou via `firebase deploy --only firestore:rules`.
