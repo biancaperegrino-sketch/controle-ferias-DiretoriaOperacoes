@@ -15,11 +15,11 @@ import {
   Mail,
   Download
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
 import { motion } from 'motion/react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../App';
-import { formatDate } from '../utils/dateUtils';
+import { formatDate, getAdjustedBusinessDays } from '../utils/dateUtils';
+import { exportGeneralBoardToFgvExcel } from '../utils/fgvExcelExport';
 
 interface GeneralBoardProps {
   collaborators: Collaborator[];
@@ -27,7 +27,7 @@ interface GeneralBoardProps {
 }
 
 const GeneralBoard: React.FC<GeneralBoardProps> = ({ collaborators, records }) => {
-  const { user } = useAuth();
+  const { user, logo } = useAuth();
   const isAdmin = user?.role === UserRole.ADMIN;
   const navigate = useNavigate();
   
@@ -35,6 +35,7 @@ const GeneralBoard: React.FC<GeneralBoardProps> = ({ collaborators, records }) =
   const [selectedUnit, setSelectedUnit] = useState('');
   const [selectedState, setSelectedState] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
+  const [isExporting, setIsExporting] = useState(false);
   const itemsPerPage = 10;
 
   const units = useMemo(() => Array.from(new Set(collaborators.map(c => c.unit))).filter(Boolean).sort(), [collaborators]);
@@ -46,10 +47,10 @@ const GeneralBoard: React.FC<GeneralBoardProps> = ({ collaborators, records }) =
       
       // Calculate current balance for this collaborator
       const collabRecords = records.filter(r => r.collaboratorId === record.collaboratorId);
-      const initial = collabRecords.filter(r => r.type === RequestType.SALDO_INICIAL).reduce((sum, r) => sum + r.businessDays, 0);
-      const scheduled = collabRecords.filter(r => r.type === RequestType.AGENDADAS).reduce((sum, r) => sum + Math.abs(r.businessDays), 0);
-      const compensation = collabRecords.filter(r => r.type === RequestType.COMPENSACAO).reduce((sum, r) => sum + Math.abs(r.businessDays), 0);
-      const discounts = collabRecords.filter(r => r.type === RequestType.DESCONTO).reduce((sum, r) => sum + Math.abs(r.businessDays), 0);
+      const initial = collabRecords.filter(r => r.type === RequestType.SALDO_INICIAL).reduce((sum, r) => sum + getAdjustedBusinessDays(r.type, r.businessDays, r.calendarDays), 0);
+      const scheduled = collabRecords.filter(r => r.type === RequestType.AGENDADAS).reduce((sum, r) => sum + Math.abs(getAdjustedBusinessDays(r.type, r.businessDays, r.calendarDays)), 0);
+      const compensation = collabRecords.filter(r => r.type === RequestType.COMPENSACAO).reduce((sum, r) => sum + Math.abs(getAdjustedBusinessDays(r.type, r.businessDays, r.calendarDays)), 0);
+      const discounts = collabRecords.filter(r => r.type === RequestType.DESCONTO).reduce((sum, r) => sum + Math.abs(getAdjustedBusinessDays(r.type, r.businessDays, r.calendarDays)), 0);
       const balance = initial + compensation + scheduled - discounts;
 
       return {
@@ -113,30 +114,24 @@ const GeneralBoard: React.FC<GeneralBoardProps> = ({ collaborators, records }) =
     }
   };
 
-  const handleExportExcel = () => {
-    const exportData = records.map(record => {
-      const collab = collaborators.find(c => c.id === record.collaboratorId);
-      return {
-        'Unidade': collab?.unit || 'N/A',
-        'Função': collab?.role || 'N/A',
-        'Estado': collab?.state || 'N/A',
-        'Nome do colaborador': collab?.name || 'N/A',
-        'Data de início': formatDate(record.startDate),
-        'Data de fim': formatDate(record.endDate),
-        'Tipo de Solicitação': getRequestTypeLabel(record.type),
-        'Dias Corridos': record.calendarDays,
-        'Dias úteis': record.businessDays,
-        'Observação': record.observation || ''
-      };
-    });
-
-    const worksheet = XLSX.utils.json_to_sheet(exportData);
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, "Lançamentos");
-    
-    // Generate filename with current date
-    const date = new Date().toISOString().split('T')[0];
-    XLSX.writeFile(workbook, `Lancamentos_Ferias_${date}.xlsx`);
+  const handleExportExcel = async () => {
+    if (isExporting) return;
+    setIsExporting(true);
+    try {
+      await exportGeneralBoardToFgvExcel({
+        collaborators,
+        records,
+        filters: {
+          search,
+          unit: selectedUnit,
+          state: selectedState
+        },
+        userName: user?.name || user?.email,
+        logoUrl: logo
+      });
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   return (
@@ -145,10 +140,11 @@ const GeneralBoard: React.FC<GeneralBoardProps> = ({ collaborators, records }) =
       <div className="flex justify-end gap-4">
         <button 
           onClick={handleExportExcel}
-          className="px-6 py-3 bg-emerald-600/10 border border-emerald-500/30 text-emerald-500 rounded-xl font-black text-[10px] uppercase tracking-widest flex items-center gap-2 hover:bg-emerald-500/20 transition-all"
+          disabled={isExporting}
+          className="px-6 py-3 bg-emerald-600/10 border border-emerald-500/30 text-emerald-500 rounded-xl font-black text-[10px] uppercase tracking-widest flex items-center gap-2 hover:bg-emerald-500/20 transition-all disabled:opacity-50"
         >
           <Download size={16} />
-          Exportar para Excel
+          {isExporting ? 'Gerando Excel FGV...' : 'Exportar para Excel'}
         </button>
         {isAdmin && (
           <>
@@ -257,7 +253,7 @@ const GeneralBoard: React.FC<GeneralBoardProps> = ({ collaborators, records }) =
                   </td>
                   <td className="px-10 py-6 text-center">
                     <div className="font-black text-[10px] uppercase tracking-widest text-[#8B949E]">
-                      <span className="text-white">{item.calendarDays}C</span> / <span className="text-[#1F6FEB]">{item.businessDays}U</span> / <span className="text-amber-500">{item.holidaysCount}F</span>
+                      <span className="text-white">{item.calendarDays}C</span> / <span className="text-[#1F6FEB]">{getAdjustedBusinessDays(item.type, item.businessDays, item.calendarDays)}U</span> / <span className="text-amber-500">{item.holidaysCount}F</span>
                     </div>
                   </td>
                   <td className="px-10 py-6 text-center">
