@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { VacationRecord, Collaborator, Holiday, RequestType, UserRole } from '../types';
-import { calculateVacationMetrics, formatDate, getAdjustedBusinessDays } from '../utils/dateUtils';
+import { calculateVacationMetrics, formatDate, getAdjustedBusinessDays, getHolidaysInRange } from '../utils/dateUtils';
+import { HOLIDAYS_2027 } from '../constants';
 import { processFileAttachment } from '../utils/fileUtils';
 import { saveRecordWithAttachment, loadFullAttachment, deleteRecordWithAttachment, openOrDownloadAttachment } from '../utils/attachmentStorage';
 import { 
@@ -129,6 +130,24 @@ const VacationsPage: React.FC<VacationsPageProps> = ({ records, collaborators, h
       }
     }
   }, [formData.collaboratorId, collaborators]);
+
+  const matchedHolidays = useMemo(() => {
+    if (isManualEntry || !formData.startDate || !formData.endDate || !formData.state) return [];
+    const start = new Date(formData.startDate + 'T00:00:00');
+    const end = new Date(formData.endDate + 'T00:00:00');
+    if (isNaN(start.getTime()) || isNaN(end.getTime()) || start > end) return [];
+    return getHolidaysInRange(start, end, holidays, formData.state).sort((a, b) => a.date.localeCompare(b.date));
+  }, [isManualEntry, formData.startDate, formData.endDate, formData.state, holidays]);
+
+  const missing2027InRange = useMemo(() => {
+    if (isManualEntry || !formData.startDate || !formData.endDate || !formData.state) return [];
+    const start = new Date(formData.startDate + 'T00:00:00');
+    const end = new Date(formData.endDate + 'T00:00:00');
+    if (isNaN(start.getTime()) || isNaN(end.getTime()) || start > end) return [];
+    const expected = getHolidaysInRange(start, end, HOLIDAYS_2027, formData.state);
+    const loadedDates = new Set(matchedHolidays.map(h => h.date));
+    return expected.filter(h => !loadedDates.has(h.date));
+  }, [isManualEntry, formData.startDate, formData.endDate, formData.state, matchedHolidays]);
 
   useEffect(() => {
     if (!isManualEntry && formData.startDate && formData.endDate && formData.state) {
@@ -865,6 +884,21 @@ const VacationsPage: React.FC<VacationsPageProps> = ({ records, collaborators, h
                             <span className="text-[#8B949E] font-bold uppercase tracking-widest text-[10px]">Feriados</span>
                             <span className="font-black text-[#1F6FEB] tabular-nums">{metrics.holidaysCount}</span>
                           </div>
+                          {matchedHolidays.length > 0 && (
+                            <div className="space-y-1.5 bg-[#0D1117]/60 border border-[#30363D] rounded-2xl p-3">
+                              {matchedHolidays.map(h => (
+                                <div key={h.id} className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wide gap-2">
+                                  <span className="text-[#8B949E] truncate">{h.name}</span>
+                                  <span className="text-[#1F6FEB] tabular-nums shrink-0">{formatDate(h.date)}</span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                          {missing2027InRange.length > 0 && (
+                            <div className="bg-amber-950/30 border border-amber-500/40 rounded-2xl p-3 text-[10px] font-bold uppercase tracking-wide text-amber-300 leading-relaxed">
+                              Faltam feriados de 2027 cadastrados para este período ({missing2027InRange.map(h => `${formatDate(h.date).slice(0, 5)} ${h.name}`).join(', ')}). Acesse a tela <strong>Feriados</strong> e clique em <strong>Carregar 2027</strong>.
+                            </div>
+                          )}
                           <div className="pt-6 flex flex-col items-center justify-center py-6">
                             <span className="text-[10px] font-black uppercase text-[#8B949E] tracking-[0.3em] mb-3">Total Líquido Úteis</span>
                             <span className="text-8xl font-black text-white tabular-nums tracking-tighter">{metrics.businessDays}</span>

@@ -5,21 +5,42 @@ export const isWeekend = (date: Date): boolean => {
   return day === 0 || day === 6; // 0 is Sunday, 6 is Saturday
 };
 
+const normalizeDateStr = (dateStr?: string): string => {
+  if (!dateStr) return '';
+  return dateStr.trim().slice(0, 10);
+};
+
+const toLocalIsoDate = (date: Date): string => {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
+
 export const getHolidaysInRange = (
   start: Date,
   end: Date,
   holidays: Holiday[],
   state: string
 ): Holiday[] => {
+  const normalizedState = (state || '').trim().toUpperCase();
+
   return holidays.filter(holiday => {
-    const holidayDate = new Date(holiday.date + 'T00:00:00');
-    if (holidayDate < start || holidayDate > end) return false;
+    const cleanDate = normalizeDateStr(holiday.date);
+    if (!cleanDate) return false;
+    const holidayDate = new Date(cleanDate + 'T00:00:00');
+    if (isNaN(holidayDate.getTime()) || holidayDate < start || holidayDate > end) return false;
+
+    const normalizedType = (holiday.type || '').trim().toLowerCase();
+    const holidayState = (holiday.state || '').trim().toUpperCase();
 
     // National holidays apply to everyone
-    if (holiday.type === 'Nacional') return true;
+    if (normalizedType === 'nacional') return true;
 
     // State and municipal holidays apply if state matches
-    if ((holiday.type === 'Estadual' || holiday.type === 'Municipal') && holiday.state === state) return true;
+    if ((normalizedType === 'estadual' || normalizedType === 'municipal') && holidayState === normalizedState) {
+      return true;
+    }
 
     return false;
   });
@@ -35,8 +56,8 @@ export const calculateVacationMetrics = (
     return { calendarDays: 0, businessDays: 0, holidaysCount: 0 };
   }
 
-  const start = new Date(startDate + 'T00:00:00');
-  const end = new Date(endDate + 'T00:00:00');
+  const start = new Date(normalizeDateStr(startDate) + 'T00:00:00');
+  const end = new Date(normalizeDateStr(endDate) + 'T00:00:00');
   
   if (isNaN(start.getTime()) || isNaN(end.getTime()) || start > end) {
     return { calendarDays: 0, businessDays: 0, holidaysCount: 0 };
@@ -48,14 +69,15 @@ export const calculateVacationMetrics = (
 
   // Get holidays in range
   const holidaysInRange = getHolidaysInRange(start, end, holidays, state);
+  const holidayDateSet = new Set(holidaysInRange.map(h => normalizeDateStr(h.date)));
   
   // Business days: exclude weekends and holidays
-  // Excluir da contagem: sábados, domingos, feriados nacionais, feriados estaduais do estado do colaborador
+  // Excluir da contagem: sábados, domingos, feriados nacionais, estaduais e municipais do estado do colaborador
   let businessDays = 0;
   const current = new Date(start);
   while (current <= end) {
-    const dateStr = current.toISOString().split('T')[0];
-    const isHoliday = holidaysInRange.some(h => h.date === dateStr);
+    const dateStr = toLocalIsoDate(current);
+    const isHoliday = holidayDateSet.has(dateStr);
     
     if (!isWeekend(current) && !isHoliday) {
       businessDays++;
