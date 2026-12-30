@@ -100,7 +100,7 @@ const HolidaysPage: React.FC<HolidaysPageProps> = ({ holidays }) => {
       name: formData.name,
       date: formData.date,
       type: formData.type,
-      ...(formData.type === HolidayType.ESTADUAL ? { state: formData.state } : {})
+      ...(formData.type !== HolidayType.NACIONAL ? { state: formData.state } : {})
     };
 
     try {
@@ -145,12 +145,11 @@ const HolidaysPage: React.FC<HolidaysPageProps> = ({ holidays }) => {
   };
 
   const missing2027Holidays = useMemo(() => {
-    const existingKeys = new Set(
-      holidays.map(h => `${h.date}|${h.type}|${(h.state || '').toUpperCase()}`)
-    );
-    return HOLIDAYS_2027.filter(
-      h => !existingKeys.has(`${h.date}|${h.type}|${(h.state || '').toUpperCase()}`)
-    );
+    const getKey = (h: Pick<Holiday, 'date' | 'type' | 'state'>) =>
+      `${h.date}|${h.type === HolidayType.NACIONAL ? 'NACIONAL' : (h.state || '').toUpperCase()}`;
+
+    const existingKeys = new Set(holidays.map(getKey));
+    return HOLIDAYS_2027.filter(h => !existingKeys.has(getKey(h)));
   }, [holidays]);
 
   const handleLoad2027 = async () => {
@@ -160,7 +159,7 @@ const HolidaysPage: React.FC<HolidaysPageProps> = ({ holidays }) => {
       setFeedback({
         type: 'success',
         title: 'Calendário 2027 Atualizado',
-        message: 'Todos os 14 feriados oficiais de 2027 (nacionais e estaduais RJ, SP e DF) já estão cadastrados.'
+        message: `Todos os ${HOLIDAYS_2027.length} feriados de 2027 (nacionais, estaduais e municipais de RJ, SP e DF) já estão cadastrados.`
       });
       setTimeout(() => setFeedback(null), 5000);
       return;
@@ -174,7 +173,7 @@ const HolidaysPage: React.FC<HolidaysPageProps> = ({ holidays }) => {
         batch.set(doc(db, 'holidays', holiday.id), holiday);
       });
       await batch.commit();
-      addLog(`Carregou ${missing2027Holidays.length} feriados oficiais de 2027 (Nacionais, RJ, SP e DF).`);
+      addLog(`Carregou ${missing2027Holidays.length} feriados de 2027 (Nacionais, Estaduais e Municipais RJ, SP e DF).`);
       setSelectedYear('2027');
       const skippedCount = HOLIDAYS_2027.length - missing2027Holidays.length;
       setFeedback({
@@ -199,6 +198,8 @@ const HolidaysPage: React.FC<HolidaysPageProps> = ({ holidays }) => {
     const headers = [["Nome do feriado", "Data do feriado", "Tipo de feriado", "Estado"]];
     const data = [
       ["Confraternização Universal", "01/01/2027", "Nacional", ""],
+      ["Dia de São Sebastião", "20/01/2027", "Municipal", "RJ"],
+      ["Aniversário de São Paulo", "25/01/2027", "Municipal", "SP"],
       ["Revolução Constitucionalista de 1932", "09/07/2027", "Estadual", "SP"],
       ["Dia de São Jorge", "23/04/2027", "Estadual", "RJ"],
       ["Dia do Evangélico", "30/11/2027", "Estadual", "DF"]
@@ -375,8 +376,8 @@ const HolidaysPage: React.FC<HolidaysPageProps> = ({ holidays }) => {
         
         if (!matchedType) errors.push(`Tipo inválido: "${record.tipo}"`);
         
-        if (matchedType === HolidayType.ESTADUAL && !record.estado) {
-          errors.push("UF obrigatória para estadual");
+        if ((matchedType === HolidayType.ESTADUAL || matchedType === HolidayType.MUNICIPAL) && !record.estado) {
+          errors.push("UF obrigatória para estadual/municipal");
         }
 
         return {
@@ -423,7 +424,7 @@ const HolidaysPage: React.FC<HolidaysPageProps> = ({ holidays }) => {
           name: raw.nome,
           date: raw.data,
           type: raw.tipo as HolidayType,
-          ...(raw.tipo === HolidayType.ESTADUAL ? { state: raw.estado } : {})
+          ...(raw.tipo !== HolidayType.NACIONAL ? { state: raw.estado } : {})
         };
         ops.push({ type: 'set', ref: doc(db, 'holidays', id), data: holidayData });
       });
@@ -477,7 +478,8 @@ const HolidaysPage: React.FC<HolidaysPageProps> = ({ holidays }) => {
       .filter(h => {
         if (selectedYear !== 'ALL' && !h.date.startsWith(selectedYear)) return false;
         if (selectedScope === 'NACIONAL' && h.type !== HolidayType.NACIONAL) return false;
-        if (BRAZILIAN_STATES.includes(selectedScope) && !(h.type === HolidayType.ESTADUAL && h.state === selectedScope)) return false;
+        if (selectedScope === 'MUNICIPAL' && h.type !== HolidayType.MUNICIPAL) return false;
+        if (BRAZILIAN_STATES.includes(selectedScope) && !(h.type !== HolidayType.NACIONAL && h.state === selectedScope)) return false;
         return true;
       })
       .sort((a, b) => a.date.localeCompare(b.date));
@@ -513,8 +515,9 @@ const HolidaysPage: React.FC<HolidaysPageProps> = ({ holidays }) => {
           >
             <option value="ALL">Todos os Âmbitos</option>
             <option value="NACIONAL">Nacional</option>
+            <option value="MUNICIPAL">Municipais</option>
             {BRAZILIAN_STATES.map(state => (
-              <option key={state} value={state}>Estadual ({state})</option>
+              <option key={state} value={state}>Estaduais / Mun. ({state})</option>
             ))}
           </select>
         </div>
@@ -632,6 +635,9 @@ const HolidaysPage: React.FC<HolidaysPageProps> = ({ holidays }) => {
                 )}
                 {holiday.type === HolidayType.ESTADUAL && (
                   <span className="bg-amber-900/40 text-amber-500 px-3 py-1 rounded-xl text-[9px] font-black uppercase tracking-[0.2em] border border-amber-500/30">Estadual ({holiday.state})</span>
+                )}
+                {holiday.type === HolidayType.MUNICIPAL && (
+                  <span className="bg-violet-900/40 text-violet-400 px-3 py-1 rounded-xl text-[9px] font-black uppercase tracking-[0.2em] border border-violet-500/30">Municipal ({holiday.state})</span>
                 )}
               </div>
             </div>
@@ -794,20 +800,19 @@ const HolidaysPage: React.FC<HolidaysPageProps> = ({ holidays }) => {
                     }}>
                       <option value={HolidayType.NACIONAL}>NACIONAL</option>
                       <option value={HolidayType.ESTADUAL}>ESTADUAL</option>
+                      <option value={HolidayType.MUNICIPAL}>MUNICIPAL</option>
                     </select>
                   </div>
                 </div>
                 {formData.type !== HolidayType.NACIONAL && (
                   <div className="grid grid-cols-1 gap-6 animate-in slide-in-from-top-2">
-                    {formData.type === HolidayType.ESTADUAL && (
-                      <div>
-                        <label className="block text-[10px] font-black uppercase tracking-[0.2em] text-[#8B949E] mb-3">Estado (UF)</label>
-                        <select required className="w-full px-6 py-4 bg-[#0D1117] border border-[#30363D] rounded-2xl focus:ring-2 focus:ring-[#1F6FEB]/40 outline-none font-black text-xs uppercase text-white appearance-none cursor-pointer" value={formData.state} onChange={e => setFormData({...formData, state: e.target.value})}>
-                          <option value="">SELECIONE...</option>
-                          {BRAZILIAN_STATES.map(s => <option key={s} value={s}>{s}</option>)}
-                        </select>
-                      </div>
-                    )}
+                    <div>
+                      <label className="block text-[10px] font-black uppercase tracking-[0.2em] text-[#8B949E] mb-3">Estado (UF)</label>
+                      <select required className="w-full px-6 py-4 bg-[#0D1117] border border-[#30363D] rounded-2xl focus:ring-2 focus:ring-[#1F6FEB]/40 outline-none font-black text-xs uppercase text-white appearance-none cursor-pointer" value={formData.state} onChange={e => setFormData({...formData, state: e.target.value})}>
+                        <option value="">SELECIONE...</option>
+                        {BRAZILIAN_STATES.map(s => <option key={s} value={s}>{s}</option>)}
+                      </select>
+                    </div>
                   </div>
                 )}
               </div>

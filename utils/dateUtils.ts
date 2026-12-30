@@ -18,8 +18,8 @@ export const getHolidaysInRange = (
     // National holidays apply to everyone
     if (holiday.type === 'Nacional') return true;
 
-    // State holidays apply if state matches
-    if (holiday.type === 'Estadual' && holiday.state === state) return true;
+    // State and municipal holidays apply if state matches
+    if ((holiday.type === 'Estadual' || holiday.type === 'Municipal') && holiday.state === state) return true;
 
     return false;
   });

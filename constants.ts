@@ -34,9 +34,14 @@ export const HOLIDAYS_2027: Holiday[] = [
   { id: '2027-nac-11-15', name: 'Proclamação da República', date: '2027-11-15', type: HolidayType.NACIONAL },
   { id: '2027-nac-11-20', name: 'Dia Nacional de Zumbi e da Consciência Negra', date: '2027-11-20', type: HolidayType.NACIONAL },
   { id: '2027-nac-12-25', name: 'Natal', date: '2027-12-25', type: HolidayType.NACIONAL },
-  // Feriados Estaduais / Distritais 2027 (RJ, SP, DF)
+  // Feriados Estaduais / Distritais e Municipais das Capitais 2027 (RJ, SP, DF)
+  { id: '2027-mun-rj-01-20', name: 'Dia de São Sebastião', date: '2027-01-20', type: HolidayType.MUNICIPAL, state: 'RJ' },
+  { id: '2027-mun-sp-01-25', name: 'Aniversário de São Paulo', date: '2027-01-25', type: HolidayType.MUNICIPAL, state: 'SP' },
   { id: '2027-est-rj-02-09', name: 'Carnaval (Terça-feira)', date: '2027-02-09', type: HolidayType.ESTADUAL, state: 'RJ' },
   { id: '2027-est-rj-04-23', name: 'Dia de São Jorge', date: '2027-04-23', type: HolidayType.ESTADUAL, state: 'RJ' },
+  { id: '2027-est-rj-05-27', name: 'Corpus Christi', date: '2027-05-27', type: HolidayType.ESTADUAL, state: 'RJ' },
+  { id: '2027-mun-sp-05-27', name: 'Corpus Christi', date: '2027-05-27', type: HolidayType.MUNICIPAL, state: 'SP' },
+  { id: '2027-est-df-05-27', name: 'Corpus Christi', date: '2027-05-27', type: HolidayType.ESTADUAL, state: 'DF' },
   { id: '2027-est-sp-07-09', name: 'Revolução Constitucionalista de 1932', date: '2027-07-09', type: HolidayType.ESTADUAL, state: 'SP' },
   { id: '2027-est-df-11-30', name: 'Dia do Evangélico', date: '2027-11-30', type: HolidayType.ESTADUAL, state: 'DF' },
 ];
