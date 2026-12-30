@@ -1,7 +1,7 @@
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { Holiday, HolidayType, UserRole } from '../types';
-import { BRAZILIAN_STATES } from '../constants';
+import { BRAZILIAN_STATES, HOLIDAYS_2027 } from '../constants';
 import * as XLSX from 'xlsx';
 import { 
   Calendar, 
@@ -59,9 +59,12 @@ const HolidaysPage: React.FC<HolidaysPageProps> = ({ holidays }) => {
   const [rawRecords, setRawRecords] = useState<RawHolidayRecord[]>([]);
   const [isValidated, setIsValidated] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
-  const [showSuccess, setShowSuccess] = useState(false);
+  const [isSyncing2027, setIsSyncing2027] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; title: string; message: string } | null>(null);
   const [replaceExisting, setReplaceExisting] = useState(false);
   const [columnMappingError, setColumnMappingError] = useState<string | null>(null);
+  const [selectedYear, setSelectedYear] = useState<string>('ALL');
+  const [selectedScope, setSelectedScope] = useState<string>('ALL');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [formData, setFormData] = useState({
@@ -100,14 +103,22 @@ const HolidaysPage: React.FC<HolidaysPageProps> = ({ holidays }) => {
       ...(formData.type === HolidayType.ESTADUAL ? { state: formData.state } : {})
     };
 
-    await setDoc(doc(db, 'holidays', id), finalHoliday);
-    
-    if (editingHoliday) {
-      addLog(`Editou o feriado ${formData.name}`);
-    } else {
-      addLog(`Cadastrou o feriado ${formData.name}`);
+    try {
+      await setDoc(doc(db, 'holidays', id), finalHoliday);
+      if (editingHoliday) {
+        addLog(`Editou o feriado ${formData.name}`);
+      } else {
+        addLog(`Cadastrou o feriado ${formData.name}`);
+      }
+      setIsModalOpen(false);
+    } catch (err) {
+      console.error('Holiday save error:', err);
+      setFeedback({
+        type: 'error',
+        title: 'Erro ao Salvar',
+        message: 'Não foi possível salvar o feriado no banco de dados. Verifique suas permissões.'
+      });
     }
-    setIsModalOpen(false);
   };
 
   const handleDelete = (id: string, name: string) => {
@@ -118,21 +129,84 @@ const HolidaysPage: React.FC<HolidaysPageProps> = ({ holidays }) => {
 
   const confirmDelete = async () => {
     if (!holidayToDelete || !canDelete) return;
-    await deleteDoc(doc(db, 'holidays', holidayToDelete.id));
-    addLog(`Excluiu o feriado ${holidayToDelete.name}`);
-    setHolidayToDelete(null);
+    try {
+      await deleteDoc(doc(db, 'holidays', holidayToDelete.id));
+      addLog(`Excluiu o feriado ${holidayToDelete.name}`);
+    } catch (err) {
+      console.error('Holiday delete error:', err);
+      setFeedback({
+        type: 'error',
+        title: 'Erro ao Excluir',
+        message: 'Não foi possível excluir o feriado. Verifique suas permissões.'
+      });
+    } finally {
+      setHolidayToDelete(null);
+    }
+  };
+
+  const missing2027Holidays = useMemo(() => {
+    const existingKeys = new Set(
+      holidays.map(h => `${h.date}|${h.type}|${(h.state || '').toUpperCase()}`)
+    );
+    return HOLIDAYS_2027.filter(
+      h => !existingKeys.has(`${h.date}|${h.type}|${(h.state || '').toUpperCase()}`)
+    );
+  }, [holidays]);
+
+  const handleLoad2027 = async () => {
+    if (!isAdmin || isSyncing2027) return;
+    if (missing2027Holidays.length === 0) {
+      setSelectedYear('2027');
+      setFeedback({
+        type: 'success',
+        title: 'Calendário 2027 Atualizado',
+        message: 'Todos os 14 feriados oficiais de 2027 (nacionais e estaduais RJ, SP e DF) já estão cadastrados.'
+      });
+      setTimeout(() => setFeedback(null), 5000);
+      return;
+    }
+
+    setIsSyncing2027(true);
+    setFeedback(null);
+    try {
+      const batch = writeBatch(db);
+      missing2027Holidays.forEach(holiday => {
+        batch.set(doc(db, 'holidays', holiday.id), holiday);
+      });
+      await batch.commit();
+      addLog(`Carregou ${missing2027Holidays.length} feriados oficiais de 2027 (Nacionais, RJ, SP e DF).`);
+      setSelectedYear('2027');
+      const skippedCount = HOLIDAYS_2027.length - missing2027Holidays.length;
+      setFeedback({
+        type: 'success',
+        title: 'Calendário 2027 Carregado',
+        message: `${missing2027Holidays.length} feriados adicionados com sucesso${skippedCount > 0 ? ` (${skippedCount} já existiam e foram preservados)` : ''}. Os cálculos de dias úteis foram atualizados automaticamente.`
+      });
+      setTimeout(() => setFeedback(null), 6000);
+    } catch (err) {
+      console.error('Error loading 2027 holidays:', err);
+      setFeedback({
+        type: 'error',
+        title: 'Erro ao Carregar 2027',
+        message: 'Não foi possível gravar os feriados de 2027 no banco. Verifique sua conexão e permissões de administrador.'
+      });
+    } finally {
+      setIsSyncing2027(false);
+    }
   };
 
   const downloadTemplate = () => {
     const headers = [["Nome do feriado", "Data do feriado", "Tipo de feriado", "Estado"]];
     const data = [
-      ["Confraternização Universal", "01/01/2024", "Nacional", ""],
-      ["Revolução Constitucionalista", "09/07/2024", "Estadual", "SP"]
+      ["Confraternização Universal", "01/01/2027", "Nacional", ""],
+      ["Revolução Constitucionalista de 1932", "09/07/2027", "Estadual", "SP"],
+      ["Dia de São Jorge", "23/04/2027", "Estadual", "RJ"],
+      ["Dia do Evangélico", "30/11/2027", "Estadual", "DF"]
     ];
     const wb = XLSX.utils.book_new();
     const ws = XLSX.utils.aoa_to_sheet([...headers, ...data]);
     XLSX.utils.book_append_sheet(wb, ws, "Modelo Feriados");
-    XLSX.writeFile(wb, "modelo_feriados_fgv.xlsx");
+    XLSX.writeFile(wb, "modelo_feriados_fgv_2027.xlsx");
   };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -378,8 +452,12 @@ const HolidaysPage: React.FC<HolidaysPageProps> = ({ holidays }) => {
       setRawRecords([]);
       setIsValidated(false);
       setIsImportModalOpen(false);
-      setShowSuccess(true);
-      setTimeout(() => setShowSuccess(false), 5000);
+      setFeedback({
+        type: 'success',
+        title: 'Importação Concluída',
+        message: 'O calendário de feriados foi atualizado com sucesso.'
+      });
+      setTimeout(() => setFeedback(null), 5000);
     } catch (err) {
       console.error("Import execution error:", err);
       setIsProcessing(false);
@@ -387,14 +465,85 @@ const HolidaysPage: React.FC<HolidaysPageProps> = ({ holidays }) => {
     }
   };
 
-  const sortedHolidays = [...holidays].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+  const availableYears = useMemo(() => {
+    const years = Array.from<string>(
+      new Set(holidays.map(h => h.date?.slice(0, 4)).filter((y): y is string => Boolean(y)))
+    );
+    return years.sort((a, b) => b.localeCompare(a));
+  }, [holidays]);
+
+  const sortedHolidays = useMemo(() => {
+    return [...holidays]
+      .filter(h => {
+        if (selectedYear !== 'ALL' && !h.date.startsWith(selectedYear)) return false;
+        if (selectedScope === 'NACIONAL' && h.type !== HolidayType.NACIONAL) return false;
+        if (BRAZILIAN_STATES.includes(selectedScope) && !(h.type === HolidayType.ESTADUAL && h.state === selectedScope)) return false;
+        return true;
+      })
+      .sort((a, b) => a.date.localeCompare(b.date));
+  }, [holidays, selectedYear, selectedScope]);
+
+  const getWeekdayLabel = (dateStr: string) => {
+    const [year, month, day] = dateStr.split('-').map(Number);
+    if (!year || !month || !day) return '';
+    const date = new Date(year, month - 1, day);
+    return date.toLocaleDateString('pt-BR', { weekday: 'long' });
+  };
 
   return (
     <div className="space-y-10 animate-in fade-in duration-500">
-      <header className="flex flex-col md:flex-row md:items-center justify-end gap-6">
+      <header className="flex flex-col md:flex-row md:items-center justify-between gap-6">
+        <div className="flex flex-wrap items-center gap-3">
+          <select
+            aria-label="Filtrar por ano"
+            value={selectedYear}
+            onChange={e => setSelectedYear(e.target.value)}
+            className="bg-[#161B22] border border-[#30363D] text-white px-4 py-3 rounded-2xl font-black text-[11px] uppercase tracking-widest outline-none focus:ring-2 focus:ring-[#1F6FEB]/40 cursor-pointer"
+          >
+            <option value="ALL">Todos os Anos</option>
+            {availableYears.map(year => (
+              <option key={year} value={year}>{year}</option>
+            ))}
+          </select>
+          <select
+            aria-label="Filtrar por abrangência"
+            value={selectedScope}
+            onChange={e => setSelectedScope(e.target.value)}
+            className="bg-[#161B22] border border-[#30363D] text-white px-4 py-3 rounded-2xl font-black text-[11px] uppercase tracking-widest outline-none focus:ring-2 focus:ring-[#1F6FEB]/40 cursor-pointer"
+          >
+            <option value="ALL">Todos os Âmbitos</option>
+            <option value="NACIONAL">Nacional</option>
+            {BRAZILIAN_STATES.map(state => (
+              <option key={state} value={state}>Estadual ({state})</option>
+            ))}
+          </select>
+        </div>
         <div className="flex flex-wrap items-center gap-3">
           {canAdd ? (
             <>
+              <button
+                onClick={handleLoad2027}
+                disabled={isSyncing2027}
+                className={`flex items-center gap-2 px-5 py-3 rounded-2xl font-black text-[11px] uppercase tracking-widest transition-all shadow-sm active:scale-95 border disabled:opacity-60 ${
+                  missing2027Holidays.length === 0
+                    ? 'bg-emerald-950/30 text-emerald-400 border-emerald-500/30 hover:bg-emerald-950/50'
+                    : 'bg-amber-950/30 text-amber-400 border-amber-500/40 hover:bg-amber-900/40 hover:text-amber-200'
+                }`}
+                title="Adiciona feriados nacionais e estaduais de RJ, SP e DF para 2027 sem duplicar registros existentes"
+              >
+                {isSyncing2027 ? (
+                  <Loader2 size={16} className="animate-spin" />
+                ) : missing2027Holidays.length === 0 ? (
+                  <CheckCircle2 size={16} />
+                ) : (
+                  <Calendar size={16} />
+                )}
+                {isSyncing2027
+                  ? 'Carregando 2027...'
+                  : missing2027Holidays.length === 0
+                    ? 'Calendário 2027 Ativo'
+                    : `Carregar 2027 (${missing2027Holidays.length})`}
+              </button>
               <button 
                 onClick={() => setIsImportModalOpen(true)}
                 className="flex items-center gap-2 px-5 py-3 rounded-2xl font-black text-[11px] uppercase tracking-widest transition-all shadow-sm active:scale-95 border bg-[#161B22] text-[#8B949E] border-[#30363D] hover:text-white hover:bg-[#30363D]"
@@ -419,13 +568,24 @@ const HolidaysPage: React.FC<HolidaysPageProps> = ({ holidays }) => {
         </div>
       </header>
 
-      {showSuccess && (
-        <div className="bg-emerald-950/20 border border-emerald-500/30 p-6 rounded-3xl flex items-start gap-4 animate-in slide-in-from-top-4">
-          <CheckCircle2 className="text-emerald-500 shrink-0" size={24} />
-          <div>
-            <p className="font-black text-emerald-500 text-xs uppercase tracking-widest">Importação Concluída</p>
-            <p className="text-[#8B949E] text-xs mt-2 font-bold uppercase tracking-tight leading-relaxed">O calendário de feriados foi atualizado com sucesso.</p>
+      {feedback && (
+        <div className={`p-6 rounded-3xl flex items-start gap-4 animate-in slide-in-from-top-4 border ${
+          feedback.type === 'success'
+            ? 'bg-emerald-950/20 border-emerald-500/30'
+            : 'bg-rose-950/20 border-rose-500/30'
+        }`}>
+          {feedback.type === 'success' ? (
+            <CheckCircle2 className="text-emerald-500 shrink-0" size={24} />
+          ) : (
+            <AlertCircle className="text-rose-500 shrink-0" size={24} />
+          )}
+          <div className="flex-1">
+            <p className={`font-black text-xs uppercase tracking-widest ${feedback.type === 'success' ? 'text-emerald-500' : 'text-rose-500'}`}>{feedback.title}</p>
+            <p className="text-[#8B949E] text-xs mt-2 font-bold uppercase tracking-tight leading-relaxed">{feedback.message}</p>
           </div>
+          <button onClick={() => setFeedback(null)} className="text-[#8B949E] hover:text-white">
+            <X size={18} />
+          </button>
         </div>
       )}
 
@@ -462,7 +622,10 @@ const HolidaysPage: React.FC<HolidaysPageProps> = ({ holidays }) => {
                 </div>
               </div>
               <h4 className="font-black text-white mb-2 leading-tight uppercase tracking-tight text-lg">{holiday.name}</h4>
-              <p className="text-[#8B949E] font-black tabular-nums text-sm mb-6 uppercase tracking-wider">{formatDate(holiday.date)}</p>
+              <div className="mb-6">
+                <p className="text-[#8B949E] font-black tabular-nums text-sm uppercase tracking-wider">{formatDate(holiday.date)}</p>
+                <p className="text-[#484F58] font-bold text-[10px] uppercase tracking-widest mt-1">{getWeekdayLabel(holiday.date)}</p>
+              </div>
               <div className="flex items-center gap-2 flex-wrap">
                 {holiday.type === HolidayType.NACIONAL && (
                   <span className="bg-blue-900/40 text-[#1F6FEB] px-3 py-1 rounded-xl text-[9px] font-black uppercase tracking-[0.2em] border border-[#1F6FEB]/30">Nacional</span>
@@ -477,7 +640,9 @@ const HolidaysPage: React.FC<HolidaysPageProps> = ({ holidays }) => {
         {sortedHolidays.length === 0 && (
           <div className="col-span-full py-32 bg-[#161B22] border-2 border-dashed border-[#30363D] rounded-[3rem] text-center flex flex-col items-center justify-center gap-6 opacity-30">
              <Calendar size={64} />
-             <p className="font-black uppercase tracking-[0.3em] text-xs">Calendário não configurado</p>
+             <p className="font-black uppercase tracking-[0.3em] text-xs">
+               {holidays.length === 0 ? 'Calendário não configurado' : 'Nenhum feriado encontrado para este filtro'}
+             </p>
           </div>
         )}
       </div>
@@ -623,7 +788,10 @@ const HolidaysPage: React.FC<HolidaysPageProps> = ({ holidays }) => {
                   </div>
                   <div>
                     <label className="block text-[10px] font-black uppercase tracking-[0.2em] text-[#8B949E] mb-3">Âmbito Governamental</label>
-                    <select className="w-full px-6 py-4 bg-[#0D1117] border border-[#30363D] rounded-2xl focus:ring-2 focus:ring-[#1F6FEB]/40 outline-none font-black text-xs uppercase text-white appearance-none cursor-pointer" value={formData.type} onChange={e => setFormData({...formData, type: e.target.value as HolidayType})}>
+                    <select className="w-full px-6 py-4 bg-[#0D1117] border border-[#30363D] rounded-2xl focus:ring-2 focus:ring-[#1F6FEB]/40 outline-none font-black text-xs uppercase text-white appearance-none cursor-pointer" value={formData.type} onChange={e => {
+                      const nextType = e.target.value as HolidayType;
+                      setFormData({...formData, type: nextType, ...(nextType === HolidayType.NACIONAL ? { state: '' } : {})});
+                    }}>
                       <option value={HolidayType.NACIONAL}>NACIONAL</option>
                       <option value={HolidayType.ESTADUAL}>ESTADUAL</option>
                     </select>
